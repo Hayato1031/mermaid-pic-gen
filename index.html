@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mermaid → 画像変換</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #171a23;
+    --panel2: #1d212d;
+    --border: #2a2f3e;
+    --text: #e6e9f0;
+    --text-dim: #8b92a5;
+    --accent: #6c8cff;
+    --accent-hover: #82a0ff;
+    --green: #4ade80;
+    --red: #f87171;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .logo {
+    font-size: 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .logo .mark { font-size: 20px; }
+  .spacer { flex: 1; }
+
+  select, button {
+    font-family: inherit;
+    font-size: 13px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel2);
+    color: var(--text);
+    padding: 7px 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .05s;
+  }
+  select:hover, button:hover { border-color: var(--accent); }
+  button:active { transform: scale(.97); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-group { display: flex; gap: 8px; align-items: center; }
+  label.inline {
+    font-size: 12px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  /* ---------- Main layout ---------- */
+  main { flex: 1; display: flex; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-width: 200px; min-height: 0; }
+  #editorPane { width: 42%; }
+  #previewPane { flex: 1; }
+  .pane-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--text-dim);
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    user-select: none;
+  }
+  #divider {
+    width: 5px;
+    cursor: col-resize;
+    background: var(--border);
+    flex-shrink: 0;
+    transition: background .15s;
+  }
+  #divider:hover, #divider.active { background: var(--accent); }
+
+  /* ---------- Editor ---------- */
+  #editor {
+    flex: 1;
+    width: 100%;
+    resize: none;
+    border: none;
+    outline: none;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13.5px;
+    line-height: 1.7;
+    padding: 16px;
+    tab-size: 4;
+  }
+  #editor::placeholder { color: var(--text-dim); }
+
+  /* ---------- Preview ---------- */
+  #previewWrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background:
+      repeating-conic-gradient(#181c26 0% 25%, #131722 0% 50%) 0 0 / 24px 24px;
+    cursor: grab;
+  }
+  #previewWrap.grabbing { cursor: grabbing; }
+  #canvasInner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform-origin: 0 0;
+  }
+  #diagram { display: block; }
+  #diagram svg { display: block; }
+
+  .zoom-controls {
+    position: absolute;
+    bottom: 16px;
+    right: 16px;
+    display: flex;
+    gap: 6px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 5px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  }
+  .zoom-controls button { padding: 5px 10px; border: none; background: transparent; }
+  .zoom-controls button:hover { background: var(--panel2); }
+  #zoomLabel { font-size: 12px; color: var(--text-dim); align-self: center; min-width: 44px; text-align: center; }
+
+  /* ---------- Error banner ---------- */
+  #errorBox {
+    display: none;
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    max-height: 40%;
+    overflow: auto;
+    background: rgba(40, 16, 20, .95);
+    border: 1px solid var(--red);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    color: #fecaca;
+    white-space: pre-wrap;
+    z-index: 5;
+  }
+  #errorBox.show { display: block; }
+  #errorBox .title { font-weight: 700; color: var(--red); font-family: inherit; margin-bottom: 6px; }
+
+  /* status dot */
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green);
+    transition: background .2s;
+  }
+  .status-dot.error { background: var(--red); }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translate(-50%, 80px);
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 10px 20px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    transition: transform .25s ease;
+    z-index: 100;
+    pointer-events: none;
+  }
+  #toast.show { transform: translate(-50%, 0); }
+
+  /* ---------- Drag overlay ---------- */
+  #dropOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(108, 140, 255, .12);
+    border: 3px dashed var(--accent);
+    z-index: 50;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--accent);
+    pointer-events: none;
+  }
+  #dropOverlay.show { display: flex; }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 760px) {
+    main { flex-direction: column; }
+    #editorPane { width: 100% !important; height: 40%; }
+    #divider { display: none; }
+    header { gap: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><span class="mark">🧜‍♀️</span>Mermaid → 画像</div>
+
+  <select id="templateSelect" title="テンプレートを挿入">
+    <option value="">📋 テンプレート…</option>
+    <option value="flowchart">フローチャート</option>
+    <option value="sequence">シーケンス図</option>
+    <option value="class">クラス図</option>
+    <option value="state">状態遷移図</option>
+    <option value="er">ER図</option>
+    <option value="gantt">ガントチャート</option>
+    <option value="pie">円グラフ</option>
+    <option value="mindmap">マインドマップ</option>
+    <option value="timeline">タイムライン</option>
+    <option value="gitgraph">Gitグラフ</option>
+  </select>
+
+  <select id="themeSelect" title="図のテーマ">
+    <option value="default">🎨 Default</option>
+    <option value="dark" selected>🌙 Dark</option>
+    <option value="forest">🌲 Forest</option>
+    <option value="neutral">⚪ Neutral</option>
+  </select>
+
+  <div class="spacer"></div>
+
+  <label class="inline" title="PNG出力時の背景">
+    背景
+    <select id="bgSelect">
+      <option value="transparent">透過</option>
+      <option value="white">白</option>
+      <option value="dark">ダーク</option>
+    </select>
+  </label>
+
+  <label class="inline" title="PNGの解像度倍率">
+    解像度
+    <select id="scaleSelect">
+      <option value="1">1x</option>
+      <option value="2" selected>2x</option>
+      <option value="3">3x</option>
+      <option value="4">4x</option>
+    </select>
+  </label>
+
+  <div class="btn-group">
+    <button id="copyBtn" title="PNGをクリップボードにコピー (⌘⇧C)">📋 コピー</button>
+    <button id="svgBtn" title="SVGをダウンロード">SVG</button>
+    <button id="pngBtn" class="primary" title="PNGをダウンロード (⌘S)">⬇ PNG保存</button>
+  </div>
+</header>
+
+<main>
+  <div class="pane" id="editorPane">
+    <div class="pane-header">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Mermaid コード</span>
+      <div class="spacer"></div>
+      <span style="font-size:11px">.mmd / .txt をドラッグ&ドロップでも読込可</span>
+    </div>
+    <textarea id="editor" spellcheck="false" placeholder="ここに Mermaid コードを入力すると、右側にリアルタイムでプレビューが表示されます。
+
+例:
+flowchart LR
+    A[開始] --> B{条件}
+    B -->|Yes| C[処理1]
+    B -->|No| D[処理2]"></textarea>
+  </div>
+
+  <div id="divider"></div>
+
+  <div class="pane" id="previewPane">
+    <div class="pane-header">
+      <span>プレビュー</span>
+      <div class="spacer"></div>
+      <span style="font-size:11px">ドラッグで移動 / ⌘+スクロールでズーム</span>
+    </div>
+    <div id="previewWrap">
+      <div id="canvasInner"><div id="diagram"></div></div>
+      <div id="errorBox"><div class="title">⚠ 構文エラー</div><div id="errorMsg"></div></div>
+      <div class="zoom-controls">
+        <button id="zoomOut" title="縮小">−</button>
+        <span id="zoomLabel">100%</span>
+        <button id="zoomIn" title="拡大">＋</button>
+        <button id="zoomFit" title="全体表示">⊡</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+<div id="dropOverlay">📂 ファイルをドロップして読み込む</div>
+
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+const $ = (id) => document.getElementById(id);
+const editor = $("editor");
+const diagram = $("diagram");
+const errorBox = $("errorBox");
+const errorMsg = $("errorMsg");
+const statusDot = $("statusDot");
+const statusText = $("statusText");
+const canvasInner = $("canvasInner");
+const previewWrap = $("previewWrap");
+
+const TEMPLATES = {
+  flowchart: `flowchart TD
+    A[ユーザーがアクセス] --> B{ログイン済み?}
+    B -->|Yes| C[ダッシュボード表示]
+    B -->|No| D[ログイン画面]
+    D --> E[認証処理]
+    E -->|成功| C
+    E -->|失敗| D
+    C --> F[完了]`,
+  sequence: `sequenceDiagram
+    participant U as ユーザー
+    participant F as フロントエンド
+    participant A as API
+    participant D as DB
+    U->>F: ボタンをクリック
+    F->>A: POST /api/data
+    A->>D: クエリ実行
+    D-->>A: 結果
+    A-->>F: 200 OK
+    F-->>U: 画面更新`,
+  class: `classDiagram
+    class Animal {
+        +String name
+        +int age
+        +makeSound() void
+    }
+    class Dog {
+        +fetch() void
+    }
+    class Cat {
+        +scratch() void
+    }
+    Animal <|-- Dog
+    Animal <|-- Cat`,
+  state: `stateDiagram-v2
+    [*] --> 待機中
+    待機中 --> 処理中 : 開始
+    処理中 --> 完了 : 成功
+    処理中 --> エラー : 失敗
+    エラー --> 待機中 : リトライ
+    完了 --> [*]`,
+  er: `erDiagram
+    USER ||--o{ ORDER : places
+    ORDER ||--|{ ORDER_ITEM : contains
+    PRODUCT ||--o{ ORDER_ITEM : "ordered in"
+    USER {
+        int id PK
+        string name
+        string email
+    }
+    ORDER {
+        int id PK
+        date created_at
+    }`,
+  gantt: `gantt
+    title プロジェクト計画
+    dateFormat YYYY-MM-DD
+    section 設計
+    要件定義       :a1, 2026-06-01, 7d
+    基本設計       :a2, after a1, 10d
+    section 開発
+    実装           :b1, after a2, 21d
+    テスト         :b2, after b1, 14d
+    section リリース
+    デプロイ       :c1, after b2, 3d`,
+  pie: `pie title 利用ブラウザの割合
+    "Chrome" : 62
+    "Safari" : 20
+    "Edge" : 10
+    "Firefox" : 5
+    "その他" : 3`,
+  mindmap: `mindmap
+  root((プロダクト戦略))
+    ユーザー獲得
+      SEO
+      広告
+      SNS
+    プロダクト改善
+      UX調査
+      A/Bテスト
+    収益化
+      サブスク
+      広告収入`,
+  timeline: `timeline
+    title プロダクトの歩み
+    2023 : 構想開始
+    2024 : MVP リリース
+         : 初の有料ユーザー
+    2025 : シリーズA調達
+    2026 : 海外展開`,
+  gitgraph: `gitGraph
+    commit
+    commit
+    branch develop
+    checkout develop
+    commit
+    branch feature
+    checkout feature
+    commit
+    commit
+    checkout develop
+    merge feature
+    checkout main
+    merge develop
+    commit`,
+};
+
+const DEFAULT_CODE = TEMPLATES.flowchart;
+
+// ---------- state ----------
+let zoom = 1, panX = 0, panY = 0;
+let renderSeq = 0;
+let lastGoodSvg = null;
+let currentTheme = localStorage.getItem("mermaid-pic:theme") || "dark";
+$("themeSelect").value = currentTheme;
+
+function initMermaid() {
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "loose",
+    theme: currentTheme,
+    fontFamily: "-apple-system, 'Hiragino Sans', sans-serif",
+    // foreignObject(HTMLラベル)はcanvas変換時に文字が消えるブラウザがあるため無効化
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
+    class: { htmlLabels: false },
+    state: { htmlLabels: false },
+  });
+}
+initMermaid();
+
+// ---------- render ----------
+async function render() {
+  const code = editor.value.trim();
+  if (!code) {
+    diagram.innerHTML = "";
+    lastGoodSvg = null;
+    setStatus(true, "Mermaid コード");
+    updateButtons();
+    return;
+  }
+  const seq = ++renderSeq;
+  try {
+    const { svg } = await mermaid.render("m" + seq, code);
+    if (seq !== renderSeq) return; // 古いレンダリング結果は破棄
+    diagram.innerHTML = svg;
+    const el = diagram.querySelector("svg");
+    el.style.maxWidth = "none";
+    lastGoodSvg = el;
+    hideError();
+    setStatus(true, "✓ 描画OK");
+    applyTransform(true);
+  } catch (e) {
+    if (seq !== renderSeq) return;
+    // mermaid.render が失敗すると一時要素が残ることがあるので掃除
+    document.querySelectorAll("#m" + seq + ", [id^='dm" + seq + "']").forEach(n => n.remove());
+    showError(e.message || String(e));
+    setStatus(false, "構文エラー");
+  }
+  updateButtons();
+}
+
+function setStatus(ok, text) {
+  statusDot.classList.toggle("error", !ok);
+  statusText.textContent = text;
+}
+function showError(msg) {
+  errorMsg.textContent = msg;
+  errorBox.classList.add("show");
+}
+function hideError() { errorBox.classList.remove("show"); }
+
+function updateButtons() {
+  const has = !!lastGoodSvg;
+  $("pngBtn").disabled = !has;
+  $("svgBtn").disabled = !has;
+  $("copyBtn").disabled = !has;
+}
+
+const debounce = (fn, ms) => {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+};
+const debouncedRender = debounce(render, 300);
+
+editor.addEventListener("input", () => {
+  localStorage.setItem("mermaid-pic:code", editor.value);
+  debouncedRender();
+});
+
+// Tabキーでインデント
+editor.addEventListener("keydown", (e) => {
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const s = editor.selectionStart, t = editor.selectionEnd;
+    editor.setRangeText("    ", s, t, "end");
+    editor.dispatchEvent(new Event("input"));
+  }
+});
+
+// ---------- zoom & pan ----------
+function applyTransform(fit = false) {
+  if (fit && lastGoodSvg) {
+    const wrap = previewWrap.getBoundingClientRect();
+    const box = lastGoodSvg.getBBox();
+    const w = box.width || 1, h = box.height || 1;
+    const margin = 60;
+    zoom = Math.min((wrap.width - margin) / w, (wrap.height - margin) / h, 1.5);
+    zoom = Math.max(zoom, 0.05);
+    panX = -w * zoom / 2;
+    panY = -h * zoom / 2;
+  }
+  canvasInner.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  $("zoomLabel").textContent = Math.round(zoom * 100) + "%";
+}
+
+$("zoomIn").onclick = () => { zoom = Math.min(zoom * 1.25, 8); applyTransform(); };
+$("zoomOut").onclick = () => { zoom = Math.max(zoom / 1.25, 0.05); applyTransform(); };
+$("zoomFit").onclick = () => applyTransform(true);
+
+previewWrap.addEventListener("wheel", (e) => {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    zoom = Math.min(Math.max(zoom * factor, 0.05), 8);
+    applyTransform();
+  } else {
+    panX -= e.deltaX;
+    panY -= e.deltaY;
+    applyTransform();
+  }
+}, { passive: false });
+
+let dragging = false, lastX = 0, lastY = 0;
+previewWrap.addEventListener("mousedown", (e) => {
+  if (e.target.closest(".zoom-controls") || e.target.closest("#errorBox")) return;
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  previewWrap.classList.add("grabbing");
+});
+window.addEventListener("mousemove", (e) => {
+  if (!dragging) return;
+  panX += e.clientX - lastX;
+  panY += e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  applyTransform();
+});
+window.addEventListener("mouseup", () => {
+  dragging = false;
+  previewWrap.classList.remove("grabbing");
+});
+
+// ---------- export ----------
+function getBgColor() {
+  const v = $("bgSelect").value;
+  return v === "white" ? "#ffffff" : v === "dark" ? "#0f1117" : null;
+}
+
+function svgToString() {
+  const clone = lastGoodSvg.cloneNode(true);
+  const box = lastGoodSvg.getBBox();
+  const pad = 16;
+  clone.setAttribute("viewBox", `${box.x - pad} ${box.y - pad} ${box.width + pad * 2} ${box.height + pad * 2}`);
+  clone.setAttribute("width", Math.ceil(box.width + pad * 2));
+  clone.setAttribute("height", Math.ceil(box.height + pad * 2));
+  clone.removeAttribute("style");
+  const bg = getBgColor();
+  if (bg) {
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("x", box.x - pad);
+    rect.setAttribute("y", box.y - pad);
+    rect.setAttribute("width", box.width + pad * 2);
+    rect.setAttribute("height", box.height + pad * 2);
+    rect.setAttribute("fill", bg);
+    clone.insertBefore(rect, clone.firstChild);
+  }
+  return new XMLSerializer().serializeToString(clone);
+}
+
+function renderToCanvas() {
+  return new Promise((resolve, reject) => {
+    const scale = parseInt($("scaleSelect").value, 10);
+    const svgStr = svgToString();
+    // blob URLだとforeignObject入りSVGでcanvasが汚染されtoBlobがSecurityErrorになる
+    // (Chrome/Safari共通)。data URLなら汚染されない。
+    const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgStr);
+    const img = new Image();
+    img.onload = () => {
+      if (!img.naturalWidth || !img.naturalHeight) {
+        reject(new Error("SVGのサイズを取得できませんでした"));
+        return;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth * scale;
+      canvas.height = img.naturalHeight * scale;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      resolve(canvas);
+    };
+    img.onerror = () => reject(new Error("画像の生成に失敗しました"));
+    img.src = url;
+  });
+}
+
+function download(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function timestamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+async function exportPng() {
+  if (!lastGoodSvg) return;
+  try {
+    const canvas = await renderToCanvas();
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        toast("❌ 画像が大きすぎます。解像度を下げてください");
+        return;
+      }
+      download(blob, `mermaid-${timestamp()}.png`);
+      toast("✅ PNG を保存しました");
+    }, "image/png");
+  } catch (e) {
+    toast("❌ " + e.message);
+  }
+}
+
+function exportSvg() {
+  if (!lastGoodSvg) return;
+  const blob = new Blob([svgToString()], { type: "image/svg+xml" });
+  download(blob, `mermaid-${timestamp()}.svg`);
+  toast("✅ SVG を保存しました");
+}
+
+async function copyPng() {
+  if (!lastGoodSvg) return;
+  try {
+    // Safari対策: ClipboardItem に Promise<Blob> を渡す
+    const item = new ClipboardItem({
+      "image/png": renderToCanvas().then(
+        (canvas) => new Promise((res, rej) =>
+          canvas.toBlob((b) => b ? res(b) : rej(new Error("画像が大きすぎます")), "image/png"))
+      ),
+    });
+    await navigator.clipboard.write([item]);
+    toast("✅ クリップボードにコピーしました");
+  } catch (e) {
+    toast("❌ コピーに失敗しました: " + e.message);
+  }
+}
+
+$("pngBtn").onclick = exportPng;
+$("svgBtn").onclick = exportSvg;
+$("copyBtn").onclick = copyPng;
+
+// ---------- toast ----------
+let toastTimer;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// ---------- controls ----------
+$("templateSelect").addEventListener("change", (e) => {
+  const key = e.target.value;
+  if (!key) return;
+  if (editor.value.trim() && editor.value.trim() !== DEFAULT_CODE.trim()) {
+    if (!confirm("現在のコードをテンプレートで置き換えますか?")) {
+      e.target.value = "";
+      return;
+    }
+  }
+  editor.value = TEMPLATES[key];
+  localStorage.setItem("mermaid-pic:code", editor.value);
+  e.target.value = "";
+  render();
+});
+
+$("themeSelect").addEventListener("change", (e) => {
+  currentTheme = e.target.value;
+  localStorage.setItem("mermaid-pic:theme", currentTheme);
+  initMermaid();
+  render();
+});
+
+// ---------- keyboard shortcuts ----------
+window.addEventListener("keydown", (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key === "s") { e.preventDefault(); exportPng(); }
+  if (mod && e.shiftKey && (e.key === "c" || e.key === "C")) { e.preventDefault(); copyPng(); }
+});
+
+// ---------- drag & drop ----------
+let dragCount = 0;
+window.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragCount++;
+  $("dropOverlay").classList.add("show");
+});
+window.addEventListener("dragleave", (e) => {
+  e.preventDefault();
+  if (--dragCount <= 0) { dragCount = 0; $("dropOverlay").classList.remove("show"); }
+});
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragCount = 0;
+  $("dropOverlay").classList.remove("show");
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  const text = await file.text();
+  editor.value = text;
+  localStorage.setItem("mermaid-pic:code", text);
+  render();
+  toast(`📂 ${file.name} を読み込みました`);
+});
+
+// ---------- divider resize ----------
+const divider = $("divider");
+let resizing = false;
+divider.addEventListener("mousedown", () => {
+  resizing = true;
+  divider.classList.add("active");
+  document.body.style.userSelect = "none";
+});
+window.addEventListener("mousemove", (e) => {
+  if (!resizing) return;
+  const pct = Math.min(Math.max((e.clientX / window.innerWidth) * 100, 20), 70);
+  $("editorPane").style.width = pct + "%";
+});
+window.addEventListener("mouseup", () => {
+  if (!resizing) return;
+  resizing = false;
+  divider.classList.remove("active");
+  document.body.style.userSelect = "";
+});
+
+// ---------- init ----------
+editor.value = localStorage.getItem("mermaid-pic:code") ?? DEFAULT_CODE;
+render();
+</script>
+</body>
+</html>
